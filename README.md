@@ -13,16 +13,16 @@ Scans the directory, writes `dirpeek.html` and opens it in your browser.
 Linux / macOS (needs Python 3):
 
 ```bash
-git clone https://github.com/xyzen-x/dirpeek.git && cd dirpeek && ./install.sh
+curl -fsSL https://raw.githubusercontent.com/xyzen-x/dirpeek/main/install.sh | bash
 ```
 
 Windows (PowerShell, needs Python 3; not tested by the author):
 
 ```powershell
-git clone https://github.com/xyzen-x/dirpeek.git; cd dirpeek; .\install.ps1
+irm https://raw.githubusercontent.com/xyzen-x/dirpeek/main/install.ps1 | iex
 ```
 
-`install.sh` puts `dirpeek` in `~/.local/bin` (set `PREFIX_BIN` to change it). `install.ps1` installs to `%LOCALAPPDATA%\dirpeek` and adds it to your user PATH. Or just run `./dirpeek` from the clone.
+These work once the repo is public; until then clone it and run `./install.sh` or `.\install.ps1`. Uninstall with `install.sh --uninstall` or `install.ps1 -Uninstall`. `PREFIX` changes the Linux/macOS install location (default `~/.local`).
 
 ## Usage
 
