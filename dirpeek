@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""dirpeek - where did my disk space go? Writes a clickable treemap as one HTML file."""
+import argparse, json, os, sys, tempfile, webbrowser
+
+HTML = r"""<!doctype html><html><head><meta charset="utf-8"><title>dirpeek</title>
+<style>
+body{margin:0;font:13px system-ui,sans-serif;background:#111;color:#eee;display:flex;flex-direction:column;height:100vh}
+#bar{padding:8px 12px;background:#1b1b1b;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#bar a{color:#8cf;cursor:pointer}#bar span{color:#888}#info{margin-left:auto;color:#aaa}
+#map{position:relative;flex:1;overflow:hidden}
+.c{position:absolute;box-sizing:border-box;overflow:hidden;border:1px solid #111;cursor:default}
+.c.d{cursor:pointer}.c.d:hover{outline:2px solid #fff;z-index:2}
+.c .l{font-size:11px;padding:1px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#000}
+#tip{position:fixed;pointer-events:none;background:#000d;border:1px solid #555;padding:4px 8px;display:none;z-index:9;max-width:60vw;word-break:break-all}
+</style></head><body>
+<div id="bar"></div><div id="map"></div><div id="tip"></div>
+<script>
+const DATA=__DATA__;
+const $=s=>document.querySelector(s),map=$('#map'),tip=$('#tip');
+const fmt=b=>{const u=['B','KB','MB','GB','TB'];let i=0;while(b>=1024&&i<4){b/=1024;i++}return b.toFixed(i?1:0)+' '+u[i]};
+let path=[DATA];
+function squarify(items,x,y,w,h){ // items sorted desc, sizes pre-scaled to area
+  const out=[];let rest=items.slice();
+  while(rest.length){
+    const short=Math.min(w,h);let row=[],sum=0,best=Infinity;
+    const worst=(r,s)=>{const mx=Math.max(...r.map(i=>i.a)),mn=Math.min(...r.map(i=>i.a));return Math.max(short*short*mx/(s*s),s*s/(short*short*mn))};
+    while(rest.length){const n=rest[0],s2=sum+n.a,wr=worst([...row,n],s2);if(row.length&&wr>best)break;row.push(n);sum=s2;best=wr;rest.shift()}
+    const t=sum/short;let o=0;
+    for(const i of row){const l=i.a/t;
+      if(w>=h){out.push([i.n,x,y+o,t,l])}else{out.push([i.n,x+o,y,l,t])}o+=l}
+    if(w>=h){x+=t;w-=t}else{y+=t;h-=t}
+  }return out}
+function layout(node,x,y,w,h){
+  const kids=(node[2]||[]).filter(k=>k[1]>0);const tot=kids.reduce((s,k)=>s+k[1],0);if(!tot||w<2||h<2)return[];
+  return squarify(kids.map(n=>({n,a:n[1]/tot*w*h})),x,y,w,h)}
+function cell(n,x,y,w,h,hue,depth,parent){
+  const d=document.createElement('div');const isDir=!!n[2];
+  d.className='c'+(isDir?' d':'');d.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:hsl(${hue} ${isDir?45:30}% ${70-depth*10}%)`;
+  if(w>40&&h>14){const l=document.createElement('div');l.className='l';l.textContent=n[0]+' '+fmt(n[1]);d.append(l)}
+  const cur=path[path.length-1];
+  d.onmousemove=e=>{e.stopPropagation();tip.style.display='block';tip.style.left=e.clientX+12+'px';tip.style.top=e.clientY+12+'px';
+    tip.textContent=n[0]+' — '+fmt(n[1])+' ('+(n[1]/cur[1]*100).toFixed(1)+'% of view)'};
+  d.onmouseleave=()=>tip.style.display='none';
+  d.onclick=e=>{e.stopPropagation();if(isDir){if(parent&&parent!==cur)path.push(parent);path.push(n);render()}};
+  return d}
+function render(){
+  const cur=path[path.length-1];map.innerHTML='';
+  const W=map.clientWidth,H=map.clientHeight;
+  layout(cur,0,0,W,H).forEach(([n,x,y,w,h],idx)=>{
+    const hue=(idx*47)%360;map.append(cell(n,x,y,w,h,hue,0,null));
+    if(n[2]&&w>30&&h>30){const hd=14;
+      layout(n,x+1,y+hd,w-2,h-hd-1).forEach(([g,gx,gy,gw,gh])=>map.append(cell(g,gx,gy,gw,gh,hue,1,n)))}});
+  const bar=$('#bar');bar.innerHTML='';
+  path.forEach((p,i)=>{if(i)bar.append(Object.assign(document.createElement('span'),{textContent:'›'}));
+    const a=document.createElement('a');a.textContent=i?p[0]:DATA[0];a.onclick=()=>{path=path.slice(0,i+1);render()};bar.append(a)});
+  bar.append(Object.assign(document.createElement('div'),{id:'info',textContent:fmt(cur[1])+' · scanned '+DATA.meta}))}
+addEventListener('resize',render);render();
+</script></body></html>"""
+
+def scan(path, seen, errors):
+    """Return [name, size, children|None]; size = disk usage in bytes."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        errors[0] += 1; return None
+    name = os.path.basename(path) or path
+    if not os.path.isdir(path) or os.path.islink(path):
+        if st.st_nlink > 1:
+            if (st.st_dev, st.st_ino) in seen: return [name, 0, None]
+            seen.add((st.st_dev, st.st_ino))
+        return [name, st.st_blocks * 512, None]
+    kids, total = [], st.st_blocks * 512
+    try:
+        with os.scandir(path) as it:
+            for e in it:
+                k = scan(e.path, seen, errors)
+                if k: kids.append(k); total += k[1]
+    except OSError:
+        errors[0] += 1
+    return [name, total, kids]
+
+def prune(node, minsize):
+    if node[2] is None: return node
+    keep, small, n = [], 0, 0
+    for k in node[2]:
+        if k[1] >= minsize: keep.append(prune(k, minsize))
+        else: small += k[1]; n += 1
+    if n and small: keep.append([f"({n} small items)", small, None])
+    keep.sort(key=lambda k: -k[1])
+    node[2] = keep
+    return node
+
+def main():
+    ap = argparse.ArgumentParser(description="Where did my disk space go? Writes a clickable treemap HTML report and opens it.")
+    ap.add_argument("path", nargs="?", default=".")
+    ap.add_argument("-o", "--output", help="report path (default: ./dirpeek.html)")
+    ap.add_argument("--no-open", action="store_true", help="don't open the report")
+    a = ap.parse_args()
+    root = os.path.abspath(os.path.expanduser(a.path))
+    if not os.path.isdir(root): sys.exit(f"dirpeek: not a directory: {root}")
+    errors = [0]
+    print(f"Scanning {root} ...", file=sys.stderr)
+    tree = scan(root, set(), errors)
+    tree[0] = root
+    prune(tree, tree[1] * 0.0005)
+    import datetime
+    data = json.dumps(tree).replace("</", "<\\/")
+    meta = datetime.datetime.now().strftime("%Y-%m-%d %H:%M") + (f" ({errors[0]} unreadable)" if errors[0] else "")
+    html = HTML.replace("__DATA__", f"Object.assign({data},{{meta:{json.dumps(meta)}}})")
+    out = os.path.abspath(a.output or "dirpeek.html")
+    with open(out, "w", encoding="utf-8") as f: f.write(html)
+    print(f"Wrote {out}", file=sys.stderr)
+    if not a.no_open: webbrowser.open("file://" + out)
+
+if __name__ == "__main__":
+    main()
