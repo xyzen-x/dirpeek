@@ -57,6 +57,11 @@ function render(){
 addEventListener('resize',render);render();
 </script></body></html>"""
 
+def usage(st):
+    # allocated bytes on Unix; file size where st_blocks doesn't exist (Windows)
+    b = getattr(st, "st_blocks", None)
+    return b * 512 if b is not None else st.st_size
+
 def scan(path, seen, errors):
     """Return [name, size, children|None]; size = disk usage in bytes."""
     try:
@@ -68,8 +73,8 @@ def scan(path, seen, errors):
         if st.st_nlink > 1:
             if (st.st_dev, st.st_ino) in seen: return [name, 0, None]
             seen.add((st.st_dev, st.st_ino))
-        return [name, st.st_blocks * 512, None]
-    kids, total = [], st.st_blocks * 512
+        return [name, usage(st), None]
+    kids, total = [], usage(st)
     try:
         with os.scandir(path) as it:
             for e in it:

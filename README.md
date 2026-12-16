@@ -10,13 +10,19 @@ Scans the directory, writes `dirpeek.html` and opens it in your browser.
 
 ## Install
 
+Linux / macOS (needs Python 3):
+
 ```bash
-git clone https://github.com/xyzen-x/dirpeek.git
-cd dirpeek
-./dirpeek --help
+git clone https://github.com/xyzen-x/dirpeek.git && cd dirpeek && ./install.sh
 ```
 
-Optionally put it on your PATH: `ln -s "$PWD/dirpeek" ~/.local/bin/dirpeek`.
+Windows (PowerShell, needs Python 3; not tested by the author):
+
+```powershell
+git clone https://github.com/xyzen-x/dirpeek.git; cd dirpeek; .\install.ps1
+```
+
+`install.sh` puts `dirpeek` in `~/.local/bin` (set `PREFIX_BIN` to change it). `install.ps1` installs to `%LOCALAPPDATA%\dirpeek` and adds it to your user PATH. Or just run `./dirpeek` from the clone.
 
 ## Usage
 
